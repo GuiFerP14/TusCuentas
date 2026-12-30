@@ -1,4 +1,4 @@
-<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TusCuentas</title>
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TusCuentas</title><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon-192.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><meta name="theme-color" content="#14b37d">
 <style>
 :root{--bg:#edf0f9;--card:#fff;--ink:#17203a;--mut:#5d6785;--acc:#2f4bdb;--ok:#087a50;--no:#c02f4a;--line:#d5daea;color-scheme:light}
 :root[data-t=dark]{--bg:#10162b;--card:#1a223d;--ink:#eef1ff;--mut:#a6afd0;--acc:#8ea0ff;--ok:#55d6a3;--no:#ff8a9e;--line:#303a5e;color-scheme:dark}
@@ -16,7 +16,7 @@ dialog{border:0;border-radius:18px;background:var(--card);color:var(--ink);width
 dialog input:not([type=checkbox]),dialog select{width:100%}.who{display:flex;gap:8px;align-items:center;min-height:48px}.who label{flex:1}.who input[type=number]{width:110px}
 input[type=checkbox]{width:22px;height:22px;min-height:0}#msg{color:var(--no);font-weight:600}
 </style></head><body><main>
-<div class="row"><span class="g">TusCuentas</span><button id="theme" aria-label="Cambiar tema">◐</button></div>
+<div class="row"><a class="g" href="/" style="display:flex;align-items:center;gap:8px;color:inherit;text-decoration:none;font-weight:800;font-size:1.2rem"><img src="/icon-192.png" alt="" width="44" height="44">TusCuentas</a><button id="inst">Instalar app</button><button id="theme" aria-label="Cambiar tema">◐</button></div>
 <p id="msg" role="status"></p><div id="app">Cargando…</div></main><dialog id="dlg"></dialog>
 <script>
 const $=s=>document.querySelector(s),app=$('#app'),dlg=$('#dlg');
@@ -164,5 +164,14 @@ function edit(e,priv){
     try{await call('expenses/'+id,'PUT',{concept,cents,payer:p.value,type:t.value,mode:m.value,shares,date});if(priv)savePriv(mine().filter(x=>x.id!==id));dlg.close();render()}catch(x){er(x.message);$('#s').disabled=false}};
   dlg.showModal()}
 
-if(!gid)home();else{safe(call());setInterval(()=>{if(!document.hidden&&!local&&G&&!dlg.open)safe(call())},5000)}
+let prompt_;
+addEventListener('beforeinstallprompt',ev=>{ev.preventDefault();prompt_=ev});
+if(matchMedia('(display-mode:standalone)').matches||navigator.standalone)$('#inst').hidden=true;
+$('#inst').onclick=async()=>{if(prompt_){prompt_.prompt();prompt_=null}else alert('iPhone: en Safari, pulsa Compartir y "Añadir a pantalla de inicio".\nAndroid u ordenador: abre el menú del navegador y elige "Instalar app" o "Añadir a pantalla de inicio".')};
+if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
+if(gid)store.set('ultimo',gid);
+if(!gid){home();const u=store.get('ultimo');
+  app.insertAdjacentHTML('beforeend',`<section style="margin-top:12px">${u?'<div class="row"><button class="g" id="last">Abrir mi último grupo</button></div>':''}<div class="row"><input id="url" class="g" placeholder="Pega el enlace de un grupo"><button id="go">Entrar</button></div></section>`);
+  if(u)$('#last').onclick=()=>location.search='?g='+u;
+  $('#go').onclick=()=>{const g=$('#url').value.match(/[?&]g=([\w-]+)/);g?location.search='?g='+g[1]:say('Ese enlace no es válido.')}}else{safe(call());setInterval(()=>{if(!document.hidden&&!local&&G&&!dlg.open)safe(call())},5000)}
 </script></body></html>
