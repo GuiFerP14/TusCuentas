@@ -1,0 +1,168 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TusCuentas</title>
+<style>
+:root{--bg:#edf0f9;--card:#fff;--ink:#17203a;--mut:#5d6785;--acc:#2f4bdb;--ok:#087a50;--no:#c02f4a;--line:#d5daea;color-scheme:light}
+:root[data-t=dark]{--bg:#10162b;--card:#1a223d;--ink:#eef1ff;--mut:#a6afd0;--acc:#8ea0ff;--ok:#55d6a3;--no:#ff8a9e;--line:#303a5e;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px system-ui,sans-serif}
+main{max-width:900px;margin:auto;padding:16px 16px 96px}h1{font-size:2rem;margin:8px 0}h2{font-size:1.1rem;margin:0 0 8px}
+button,input,select{font:inherit;color:inherit;min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:0 14px;max-width:100%}
+button{cursor:pointer;font-weight:600}.p{background:var(--acc);border-color:var(--acc);color:var(--card)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}.row>.g{flex:1;min-width:140px}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));align-items:start}
+section{background:var(--card);border-radius:18px;padding:16px;min-width:0}.i{padding:10px 0;border-top:1px solid var(--line)}
+.i div:first-child{display:flex;justify-content:space-between;gap:8px;overflow-wrap:anywhere}small{color:var(--mut)}
+.bar{height:10px;position:relative;background:var(--bg);border-radius:5px;margin:6px 0}.bar i{position:absolute;height:100%;border-radius:5px}
+.ok{color:var(--ok)}.no{color:var(--no)}#add{position:fixed;bottom:16px;left:16px;right:16px;max-width:868px;margin:auto}
+dialog{border:0;border-radius:18px;background:var(--card);color:var(--ink);width:min(460px,94vw);padding:16px}dialog::backdrop{background:#0008}
+dialog input:not([type=checkbox]),dialog select{width:100%}.who{display:flex;gap:8px;align-items:center;min-height:48px}.who label{flex:1}.who input[type=number]{width:110px}
+input[type=checkbox]{width:22px;height:22px;min-height:0}#msg{color:var(--no);font-weight:600}
+</style></head><body><main>
+<div class="row"><span class="g">TusCuentas</span><button id="theme" aria-label="Cambiar tema">◐</button></div>
+<p id="msg" role="status"></p><div id="app">Cargando…</div></main><dialog id="dlg"></dialog>
+<script>
+const $=s=>document.querySelector(s),app=$('#app'),dlg=$('#dlg');
+const store={get:k=>{try{return localStorage.getItem(k)}catch{return null}},set:(k,v)=>{try{localStorage.setItem(k,v);return true}catch{return false}}};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const gid=new URLSearchParams(location.search).get('g'),local=gid?.startsWith('local-');
+let G,me=store.get('yo:'+gid),last='';
+const money=c=>new Intl.NumberFormat('es-ES',{style:'currency',currency:G.currency}).format(c/100);
+const say=t=>$('#msg').textContent=t;
+let theme=store.get('tema')||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');
+const paint=()=>document.documentElement.dataset.t=theme;paint();
+$('#theme').onclick=()=>{theme=theme==='dark'?'light':'dark';store.set('tema',theme);paint()};
+
+function localApi(path,method,b){
+  const d=JSON.parse(store.get(gid)||'null');if(!d)throw Error('Este grupo local solo existe en el navegador donde se creó.');
+  const [kind,id]=path.split('/');
+  if(kind==='members'&&!d.members.some(n=>n.toLowerCase()===b.name.toLowerCase()))d.members.push(b.name);
+  if(kind==='expenses'){const i=d.expenses.findIndex(e=>e.id===id);
+    if(method==='DELETE')d.expenses.splice(i,1);else if(i<0)d.expenses.unshift({...b,id});else d.expenses[i]={...b,id}}
+  if(!kind&&b)Object.assign(d,b);
+  if(kind==='budget')d.budgets={...d.budgets,[b.name]:b.cents};
+  if(!store.set(gid,JSON.stringify(d)))throw Error('El navegador no permite guardar.');return d}
+async function api(url,method='GET',body){
+  const r=await fetch('/api/groups'+url,{method,body:body&&JSON.stringify(body)}).catch(()=>{throw Error('Sin conexión con el servidor.')});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok||!(d.id||d.members))throw Error(d.error||'El backend no está configurado.');return d}
+async function call(path='',method='GET',body){
+  G=local?localApi(path,method,body):await api('/'+gid+(path?'/'+path:''),method,body);say(local?'Modo local: este grupo NO se comparte, solo vive en este navegador.':'');
+  const now=JSON.stringify(G);if(now!==last){last=now;render()}}
+const safe=p=>p.catch(e=>{say(e.message);if(!G)app.innerHTML='<button class="p" onclick="location.reload()">Reintentar</button> <a href="/">Crear otro grupo</a>'});
+
+function home(){
+  app.innerHTML='<h1>TusCuentas, sin registro</h1><section><input id="n" class="g" maxlength="60" placeholder="Cena, Viaje a Roma…" style="width:100%"><div class="row"><button class="p g" id="new">Crear grupo</button></div></section>';
+  $('#new').onclick=async()=>{const name=$('#n').value.trim();if(!name)return say('Pon un nombre al grupo.');
+    try{location.search='?g='+(await api('','POST',{name})).id}
+    catch(e){say(e.message);if($('#loc'))return;app.insertAdjacentHTML('beforeend','<div class="row"><button id="loc">Probar en modo local (no compartido)</button></div>');
+      $('#loc').onclick=()=>{const id='local-'+Date.now();if(store.set(id,JSON.stringify({name,currency:'EUR',members:[],expenses:[]})))location.search='?g='+id;else say('El navegador no permite guardar.')}}}}
+
+function balances(){const r={};G.members.forEach(n=>r[n]={paid:0,due:0});
+  G.expenses.forEach(e=>{r[e.payer].paid+=e.cents;for(const n in e.shares)r[n].due+=e.shares[n]});return r}
+// Mínimo de pagos: máximo número de subgrupos que suman cero (exacto hasta 16 personas con saldo)
+function settle(r){
+  const p=Object.entries(r).map(([n,x])=>[n,x.paid-x.due]).filter(x=>x[1]),n=p.length;let groups=[p];
+  if(n&&n<=16){const sum=Array(1<<n).fill(0),dp=Array(1<<n).fill(0),pick=[];
+    for(let m=1;m<1<<n;m++){const low=31-Math.clz32(m&-m);sum[m]=sum[m&(m-1)]+p[low][1];
+      for(let i=0;i<n;i++)if(m>>i&1&&(pick[m]===undefined||dp[m^1<<i]>dp[m]))dp[m]=dp[m^1<<i],pick[m]=i;
+      if(!sum[m])dp[m]++}
+    groups=[];let cur;for(let m=(1<<n)-1;m;m^=1<<pick[m]){if(!sum[m])groups.push(cur=[]);cur.push(p[pick[m]])}}
+  return groups.flatMap(g=>{const d=g.filter(x=>x[1]<0).map(x=>[x[0],-x[1]]),c=g.filter(x=>x[1]>0).map(x=>[...x]),out=[];
+    for(let i=0,j=0;i<d.length&&j<c.length;){const v=Math.min(d[i][1],c[j][1]);out.push([d[i][0],c[j][0],v]);if(!(d[i][1]-=v))i++;if(!(c[j][1]-=v))j++}return out})}
+
+const today=()=>new Date().toLocaleDateString('sv');
+const day=d=>Date.parse(d)/864e5;
+const privKey=()=>'priv:'+gid+':'+me;
+const mine=()=>JSON.parse(store.get(privKey())||'[]');
+function savePriv(list){if(!store.set(privKey(),JSON.stringify(list)))throw Error('El navegador no permite guardar.')}
+function card(title,list,budget,note){
+  const now=today(),sum=a=>a.reduce((s,x)=>s+x.c,0),spent=sum(list);
+  let daily='Pon las fechas',est='Pon las fechas';
+  if(G.start){const N=day(G.finish)-day(G.start)+1,passed=day(now)-day(G.start),el=Math.max(0,Math.min(N,passed+1)),left=Math.max(0,Math.min(N,N-passed));
+    daily=!budget?'Sin presupuesto':!left?'Viaje terminado':money(Math.max(0,Math.round((budget-sum(list.filter(x=>x.date<now)))/left)));
+    const pre=sum(list.filter(x=>!x.date||x.date<G.start)),during=spent-pre;
+    est=el?money(Math.round(pre+Math.max(during,during/el*N))):'Disponible al empezar'}
+  const row=(a,b)=>`<div class="i"><div><span>${a}</span><b>${b}</b></div></div>`;
+  return`<section><h2>${title}</h2>${row('Presupuesto',budget?money(budget):'Sin poner')}${row('Gastado hoy',money(sum(list.filter(x=>x.date===now))))}${row('Llevas gastado',money(spent))}${budget?row(spent>budget?'Te has pasado':'Queda',`<span class="${spent>budget?'no':'ok'}">${money(Math.abs(budget-spent))}</span>`):''}${row('A gastar por día desde hoy',daily)}${row('Estimación al final',est)}<small>${note}</small></section>`}
+function budgets(){
+  const me2=G.budgets?.[me],groupB=Object.values(G.budgets||{}).reduce((a,b)=>a+b,0);
+  const own=[...G.expenses.filter(e=>e.shares[me]).map(e=>({c:e.shares[me],date:e.date})),...mine().map(e=>({c:e.cents,date:e.date}))];
+  return card('Mi presupuesto',own,me2,'Tu parte de los gastos del grupo más tus gastos personales.')+
+    card('Presupuesto del grupo',G.expenses.map(e=>({c:e.cents,date:e.date})),groupB,`Han puesto presupuesto ${Object.values(G.budgets||{}).filter(Boolean).length} de ${G.members.length}. No incluye gastos personales.`)}
+function settings(){
+  dlg.oncancel=null;
+  dlg.innerHTML=`<h2>Viaje y presupuesto</h2><label>Empieza<input type="date" id="d1" value="${G.start||today()}"></label><label>Termina<input type="date" id="d2" value="${G.finish||today()}"></label><label>Mi presupuesto total (${G.currency})<input id="b" inputmode="decimal" value="${G.budgets?.[me]?G.budgets[me]/100:''}"></label><p><small>Las fechas son para todo el grupo. El presupuesto del grupo suma el de cada persona.</small></p><p id="er" class="no"></p><div class="row"><button class="g" id="x">Cancelar</button><button class="p g" id="s">Guardar</button></div>`;
+  $('#x').onclick=()=>dlg.close();
+  $('#s').onclick=async()=>{const start=$('#d1').value,finish=$('#d2').value,cents=Math.round(+$('#b').value.replace(',','.')*100);
+    if(!start||!finish||finish<start||!(cents>=0))return $('#er').textContent='Revisa las fechas y el importe.';
+    try{await call('','PUT',{start,finish});await call('budget','PUT',{name:me,cents});dlg.close()}catch(x){$('#er').textContent=x.message}};
+  dlg.showModal()}
+
+function render(){
+  if(!me||!G.members.includes(me))return askName();
+  const r=balances(),t=settle(r),max=Math.max(1,...Object.values(r).map(x=>Math.abs(x.paid-x.due)));
+  app.innerHTML=`<h1>${esc(G.name)}</h1><div class="row"><button id="wa" class="p g">Compartir por WhatsApp</button><button id="link" class="g">Copiar enlace</button></div>
+  <div class="row"><button id="who" class="g">Soy ${esc(me)}</button><select id="cur" aria-label="Moneda (no convierte importes)">${['EUR','USD','GBP','CHF','MXN','ARS','COP'].map(c=>`<option ${c===G.currency?'selected':''}>${c}</option>`).join('')}</select></div>
+  <div class="row"><button id="set" class="g">Fechas y mi presupuesto</button></div><div class="grid">${budgets()}<section><h2>Quién debe a quién</h2>${t.map(([a,b,v])=>`<div class="i"><div><span>${esc(a)} paga a ${esc(b)}</span><b>${money(v)}</b></div></div>`).join('')||'<p>Todo está en paz.</p>'}<div class="row"><button id="sum" class="g">Copiar resumen para WhatsApp</button></div></section>
+  <section><h2>Saldos</h2>${Object.entries(r).map(([n,x])=>{const b=x.paid-x.due,w=Math.abs(b)/max*50;return`<div class="i"><div><b>${esc(n)}</b><b class="${b<0?'no':'ok'}">${b>0?'+':''}${money(b)}</b></div><div class="bar"><i style="width:${w}%;left:${b<0?50-w:50}%;background:var(--${b<0?'no':'ok'})"></i></div><small>Ha pagado ${money(x.paid)}, le corresponde ${money(x.due)}</small></div>`}).join('')}</section>
+  <section><h2>Gastos del grupo</h2>${G.expenses.map(e=>`<div class="i"><div><b>${esc(e.concept)}</b><b>${money(e.cents)}</b></div><small>${e.date?esc(e.date.split('-').reverse().join('/'))+'. ':''}Pagó ${esc(e.payer)}. Para ${Object.keys(e.shares).map(esc).join(', ')}</small><div class="row"><button data-e="${esc(e.id)}">Editar</button><button data-d="${esc(e.id)}">Borrar</button></div></div>`).join('')||'<p>Añade el primer gasto.</p>'}</section><section><h2>Mis gastos personales</h2><small>Solo se guardan en este navegador.</small>${mine().map(e=>`<div class="i"><div><b>${esc(e.concept)}</b><b>${money(e.cents)}</b></div><small>${esc(e.date.split('-').reverse().join('/'))}</small><div class="row"><button data-pe="${esc(e.id)}">Editar</button><button data-pd="${esc(e.id)}">Borrar</button></div></div>`).join('')||'<p>Ninguno todavía.</p>'}</section></div><button id="add" class="p">Añadir gasto</button>`;
+  const url=location.href,share=()=>{if(local)return say('Un grupo local no se puede compartir. Configura D1.'),false;return true};
+  const copy=s=>navigator.clipboard.writeText(s).then(()=>say('Copiado.'),()=>prompt('Copia el texto:',s));
+  $('#wa').onclick=()=>share()&&open('https://wa.me/?text='+encodeURIComponent(`TusCuentas: apunta tus gastos de "${G.name}": ${url}`),'_blank');
+  $('#link').onclick=()=>share()&&copy(url);
+  $('#sum').onclick=()=>copy([`*${G.name}*`,`Total: ${money(G.expenses.reduce((s,e)=>s+e.cents,0))}`,'','Gastos:',...G.expenses.map(e=>`- ${e.concept}: ${money(e.cents)} (pagó ${e.payer})`),'','Pagos:',...(t.length?t.map(([a,b,v])=>`• ${a} → ${b}: ${money(v)}`):['Todo está en paz.']),...(local?[]:['',url])].join('\n'));
+  $('#who').onclick=askName;$('#set').onclick=settings;
+  app.querySelectorAll('[data-pe]').forEach(b=>b.onclick=()=>edit(mine().find(e=>e.id===b.dataset.pe),true));
+  app.querySelectorAll('[data-pd]').forEach(b=>b.onclick=()=>{if(confirm('¿Borrar este gasto personal?')){savePriv(mine().filter(e=>e.id!==b.dataset.pd));render()}});$('#add').onclick=()=>edit();
+  $('#cur').onchange=e=>safe(call('','PUT',{currency:e.target.value}));
+  app.querySelectorAll('[data-e]').forEach(b=>b.onclick=()=>edit(G.expenses.find(e=>e.id===b.dataset.e)));
+  app.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>confirm('¿Borrar este gasto?')&&safe(call('expenses/'+b.dataset.d,'DELETE')))}
+
+function askName(){
+  if(dlg.open)return;
+  dlg.innerHTML=`<h2>¿Quién eres?</h2><div class="row">${G.members.map(n=>`<button data-n="${esc(n)}">${esc(n)}</button>`).join('')}</div><input id="nn" maxlength="40" placeholder="Tu nombre o apodo"><div class="row"><button class="p g" id="ok">Entrar</button></div><hr><input id="other" maxlength="40" placeholder="Añadir a otra persona"><div class="row"><button class="g" id="ad">Añadir participante</button></div><p id="er" class="no"></p>`;
+  const enter=n=>{me=n;store.set('yo:'+gid,n);dlg.close();render()};
+  const add=async n=>{if(!n||n==='__proto__')throw Error('Escribe un nombre.');await call('members','POST',{name:n});return G.members.find(m=>m.toLowerCase()===n.toLowerCase())||n};
+  const err=e=>$('#er').textContent=e.message;
+  dlg.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>enter(b.dataset.n));
+  $('#ok').onclick=()=>add($('#nn').value.trim()).then(enter,err);
+  $('#ad').onclick=()=>add($('#other').value.trim()).then(()=>{dlg.close();askName()},err);
+  dlg.oncancel=e=>{if(!me)e.preventDefault()};dlg.showModal()}
+
+function split(total,w){const s=w.reduce((a,[,v])=>a+v,0),x=w.map(([n,v])=>[n,Math.floor(total*v/s),total*v/s%1]);
+  let rest=total-x.reduce((a,y)=>a+y[1],0);x.sort((a,b)=>b[2]-a[2]).forEach(y=>{if(rest>0)y[1]++,rest--});return Object.fromEntries(x.map(y=>[y[0],y[1]]))}
+
+function edit(e,priv){
+  const id=e?.id||Date.now().toString(36)+Math.random().toString(36).slice(2);
+  dlg.oncancel=null;
+  dlg.innerHTML=`<h2>${e?'Editar':'Nuevo'} gasto</h2><input id="c" maxlength="60" placeholder="Concepto" value="${esc(e?.concept||'')}"><div class="row"><input id="a" inputmode="decimal" placeholder="Importe (${G.currency})" value="${e?e.cents/100:''}"></div>
+  <label>Fecha<input type="date" id="f" value="${e?e.date||'':today()}"></label>
+  <label id="pl">Pagó<select id="p">${G.members.map(n=>`<option ${n===(e?.payer||me)?'selected':''}>${esc(n)}</option>`).join('')}</select></label>
+  <label>Tipo<select id="t"><option value="all">Compartido entre todos</option><option value="others">De los demás</option><option value="mine">Solo mío (lo ve el grupo)</option><option value="priv">Personal (fuera del grupo)</option></select></label>
+  <div id="sp"><label>Reparto<select id="m"><option value="eq">A partes iguales</option><option value="amt">Importes a mano</option><option value="pct">Porcentajes</option></select></label><div id="ws"></div></div><p id="er" class="no"></p><div class="row"><button class="g" id="x">Cancelar</button><button class="p g" id="s">Guardar gasto</button></div>`;
+  const t=$('#t'),m=$('#m'),p=$('#p');t.value=priv?'priv':e?.type||'all';m.value=e?.mode||'eq';
+  function people(keep){
+    $('#pl').hidden=t.value==='priv';
+    if(t.value==='mine')p.value=me;p.disabled=t.value==='mine';$('#sp').hidden=t.value==='mine'||t.value==='priv';
+    const total=e?.cents;
+    $('#ws').innerHTML=G.members.map(n=>{const on=keep&&e.shares?n in e.shares:!(t.value==='others'&&n===p.value),v=keep&&e.shares&&on?(m.value==='pct'?+(e.shares[n]/total*100).toFixed(2):e.shares[n]/100):'';
+      return`<div class="who"><input type="checkbox" data-n="${esc(n)}" ${on?'checked':''} aria-label="${esc(n)}"><label>${esc(n)}</label>${m.value==='eq'?'':`<input type="number" step="0.01" min="0" value="${v}" aria-label="Valor de ${esc(n)}">`}</div>`}).join('')}
+  people(!!e&&!priv);t.onchange=p.onchange=m.onchange=()=>people();
+  $('#x').onclick=()=>dlg.close();
+  $('#s').onclick=async()=>{const er=x=>$('#er').textContent=x,concept=$('#c').value.trim(),cents=Math.round(+$('#a').value.replace(',','.')*100);
+    if(!concept||!(cents>0))return er('Pon un concepto y un importe mayor que 0.');
+    const date=$('#f').value;if(!date)return er('Pon la fecha.');
+    if(t.value==='priv'){$('#s').disabled=true;
+      try{const rest=mine().filter(x=>x.id!==id);savePriv([{id,concept,cents,date},...rest]);
+        if(e&&!priv)await call('expenses/'+id,'DELETE');dlg.close();render()}catch(x){er(x.message);$('#s').disabled=false}return}
+    let shares={[me]:cents};
+    if(t.value==='mine')shares={[p.value]:cents};else{const w=[...dlg.querySelectorAll('#ws [type=checkbox]:checked')].map(c=>[c.dataset.n,m.value==='eq'?1:+(c.parentNode.querySelector('[type=number]').value)]);
+      if(!w.length)return er('Marca al menos a una persona. Si faltan, añádelas en "Soy…".');
+      const sum=w.reduce((a,x)=>a+x[1],0);
+      if(m.value==='pct'&&Math.abs(sum-100)>.02)return er('Los porcentajes deben sumar 100. Ahora: '+sum.toFixed(2));
+      if(m.value==='amt'&&Math.round(sum*100)!==cents)return er('Los importes deben sumar el total. Ahora: '+money(Math.round(sum*100)));
+      shares=split(cents,w)}
+    $('#s').disabled=true;
+    try{await call('expenses/'+id,'PUT',{concept,cents,payer:p.value,type:t.value,mode:m.value,shares,date});if(priv)savePriv(mine().filter(x=>x.id!==id));dlg.close();render()}catch(x){er(x.message);$('#s').disabled=false}};
+  dlg.showModal()}
+
+if(!gid)home();else{safe(call());setInterval(()=>{if(!document.hidden&&!local&&G&&!dlg.open)safe(call())},5000)}
+</script></body></html>
