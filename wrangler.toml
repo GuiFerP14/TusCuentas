@@ -8,4 +8,4 @@ directory = "./public"
 [[d1_databases]]
 binding = "DB"
 database_name = "cuentas"
-database_id = "PEGA_AQUI_TU_DATABASE_ID"
+database_id = "tuscuentas.guiferp14-7e0.workers.dev"
